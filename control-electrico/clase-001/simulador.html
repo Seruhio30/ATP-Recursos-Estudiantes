@@ -1,0 +1,1018 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ATP · Entrenador interactivo 001</title>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#192630;--text:#f1f5f9;--muted:#b7c8d5;--accent:#2dd4bf;--line:#405666;--warn:#ffcf8d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:1rem/1.5 system-ui,sans-serif}
+header,main,footer,nav{max-width:1200px;margin:auto;padding:1rem clamp(.75rem,3vw,2rem)}header{padding-top:1.65rem}h1,h2,h3,p{margin:0 0 .65rem}h1{font-size:clamp(1.55rem,4vw,2.65rem);line-height:1.13}h2{font-size:1.35rem}h3{font-size:1.05rem}.brand{color:var(--accent);font-weight:750}.muted,small,footer{color:var(--muted)}
+nav,.actions,.statuses,.catalog-tabs{display:flex;flex-wrap:wrap;gap:.5rem}nav{border-block:1px solid var(--line)}
+button{font:inherit;min-height:44px;padding:.45rem .8rem;border:1px solid var(--line);border-radius:.4rem;background:#21333f;color:var(--text);cursor:pointer;touch-action:manipulation}
+button:not(:disabled):hover{border-color:var(--accent);background:#293f4c}button:disabled{opacity:.55;cursor:default}button[aria-current],button[aria-pressed=true],.primary{background:#10433f;border-color:var(--accent)}
+:focus-visible{outline:3px solid #ffe0a9;outline-offset:3px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:.65rem;padding:clamp(.7rem,2vw,1rem);min-width:0}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,320px);gap:1rem;align-items:start}.stack>*+*{margin-top:1rem}
+.board{overflow:auto;background:#111d26;border:1px solid var(--line);border-radius:.5rem;margin:.65rem 0;max-width:100%}
+.board svg{display:block;margin:auto;width:100%;height:auto}.board.schematic svg{min-width:420px;max-width:500px}.board.physical svg{min-width:680px;max-width:760px}
+svg text{font:600 14px system-ui,sans-serif;fill:var(--text);pointer-events:none}svg .caption{fill:var(--muted);font-size:12px}svg .terminal-label{paint-order:stroke;stroke:#101820;stroke-width:4px;stroke-linejoin:round}
+.symbol{fill:none;stroke:#c7d5df;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.wire{fill:none;stroke:#8b9fb0;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.active{stroke:var(--accent);stroke-width:4}.selected .wire,.wire-control:focus-visible .wire{stroke:#ffe0a9;stroke-width:5}.wire-hit{stroke:transparent;stroke-width:20;fill:none;pointer-events:stroke}
+[role=button]{cursor:pointer;touch-action:manipulation}svg [role=button]:focus-visible{outline:none}.terminal .hit{fill:transparent}.terminal .pin{fill:#101820;stroke:#d8e4ed;stroke-width:2}.terminal.selected .pin,.terminal:focus-visible .pin{stroke:#ffe0a9;stroke-width:4}.terminal.active-pin .pin{stroke:var(--accent)}.potential{fill:#b9fdf4;font-size:11px}.coil-on{fill:#124a42;stroke:var(--accent)}
+.statuses{margin:.65rem 0}.statuses span{border:1px solid var(--line);padding:.2rem .5rem;border-radius:.25rem}.feedback{min-height:3rem;margin-top:.65rem;color:var(--warn)}.feedback.good,.done{color:#7ff3d7}
+.recognition{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:center;margin:1rem 0}.recognition svg{width:100%;height:220px;background:#111d26;border-radius:.4rem}.recognition figure{margin:0}.momentary{touch-action:none;user-select:none}.momentary[aria-pressed=true]{box-shadow:inset 0 0 0 2px #ffe0a9}.stop{border-color:#ef8c8c}.start{border-color:#74deb4}
+ul,ol{padding-left:1.4rem;margin:.5rem 0}footer{border-top:1px solid var(--line);font-size:.9rem}.legend-line{color:var(--accent);font-weight:bold}.scroll-note{font-size:.85rem;color:var(--muted)}
+@media(max-width:850px){.layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:430px){.recognition{gap:.45rem}.recognition svg{height:170px}button{padding-inline:.58rem}}
+</style>
+</head>
+<body>
+<header>
+<p class="brand">ATP — Academia Técnica Profesional</p>
+<p class="muted">Control Eléctrico Industrial · Entrenador interactivo 001</p>
+<h1>Arranque y paro con autorretención</h1>
+</header>
+<nav id="navigation" aria-label="Etapas del entrenador">
+<button data-stage="1">1. Reconocimiento</button><button data-stage="2">2. Esquema</button><button data-stage="3">3. Panel físico</button><button data-stage="4">4. Simulación</button>
+</nav>
+<main id="workspace"></main>
+<footer>
+<p>ATP — Formación Técnica · Autoría: seruhioCode30</p>
+<p>Simulador exclusivamente didáctico. Todas las conexiones y operaciones son virtuales. Las prácticas con equipos eléctricos reales deben realizarse bajo supervisión competente, con verificación de los equipos y las condiciones de seguridad correspondientes.</p>
+</footer>
+<script>
+'use strict';
+
+const ComponentCatalog = {
+  STOP: {name:'Pulsador STOP', pins:['11','12'], normal:'Cerrado (NC)', description:'Interrumpe todo el mando. Al presionarlo abre 11–12. Al soltarlo vuelve a cerrar.', demo:'Presionar STOP'},
+  START: {name:'Pulsador START', pins:['13','14'], normal:'Abierto (NA)', description:'Inicia la activación de KM1. Al presionarlo cierra 13–14. Al soltarlo vuelve a abrir.', demo:'Presionar START'},
+  KM1_COIL: {name:'Bobina KM1', pins:['A1','A2'], normal:'Desactivada', description:'Acciona KM1 cuando sus bornes quedan a potenciales opuestos en el modelo. Al desactivarse libera el contacto auxiliar.', demo:'Activar KM1'},
+  KM1_AUX: {name:'Auxiliar KM1', pins:['13','14'], normal:'Abierto (NA)', description:'Mantiene activada la bobina al soltar START. Cierra cuando se activa KM1 y abre cuando KM1 se desactiva.', demo:'Activar KM1 para observar el auxiliar'},
+  SUPPLY: {name:'Borneras de alimentación', pins:['L','RET'], normal:'Alimentación interrumpida', description:'L y RET identifican los dos potenciales de la alimentación virtual. Al habilitarla quedan disponibles para el mando.', demo:'Habilitar alimentación'}
+};
+const pinsOf = id => ComponentCatalog[id].pins.map(pin => id + '.' + pin);
+const terminals = Object.keys(ComponentCatalog).flatMap(pinsOf);
+const terminalName = id => {
+  const [component,pin] = id.split('.');
+  return component === 'SUPPLY' ? pin : ComponentCatalog[component].name + ' · ' + pin;
+};
+const [L, RET] = pinsOf('SUPPLY');
+const [S11,S12] = pinsOf('STOP');
+const [T13,T14] = pinsOf('START');
+const [K13,K14] = pinsOf('KM1_AUX');
+const [A1,A2] = pinsOf('KM1_COIL');
+const contacts = ['STOP','START','KM1_AUX'];
+const reversible = [...contacts,'KM1_COIL'];
+const reference = [[L,S11],[S12,T13,K13],[T14,K14,A1],[A2,RET]];
+const contactStates = state => [!state.stopPressed,state.startPressed,state.coilEnergized];
+
+class ConnectionModel {
+  constructor() { this.wires = []; this.nextId = 1; }
+  add(from,to) {
+    if (!terminals.includes(from) || !terminals.includes(to)) return 'El terminal no está disponible.';
+    if (from === to) return 'Selecciona dos terminales distintos.';
+    if (this.wires.some(wire => (wire.from === from && wire.to === to) || (wire.from === to && wire.to === from))) return 'Ya existe un cable entre estos terminales.';
+    this.wires.push({id:'wire-' + this.nextId++,from,to});
+    return '';
+  }
+  remove(id) {
+    const index = this.wires.findIndex(wire => wire.id === id);
+    if (index < 0) return false;
+    this.wires.splice(index,1);
+    return true;
+  }
+  undo() { return Boolean(this.wires.pop()); }
+  clear() { this.wires.length = 0; }
+}
+
+class ElectricalGraph {
+  constructor(wires,closed = [],excluded = '') {
+    this.nodes = new Map(terminals.map(id => [id,[]]));
+    for (const edge of wires) {
+      if (edge.id !== excluded) this.link(edge);
+    }
+    contacts.forEach((id,index) => {
+      if (closed[index]) {
+        const [from,to] = pinsOf(id);
+        this.link({id,from,to});
+      }
+    });
+    this.groups = new Map();
+    for (const id of terminals) {
+      if (this.groups.has(id)) continue;
+      const queue = [id];
+      this.groups.set(id,id);
+      for (const node of queue) {
+        for (const edge of this.nodes.get(node)) {
+          if (this.groups.has(edge.to)) continue;
+          this.groups.set(edge.to,id);
+          queue.push(edge.to);
+        }
+      }
+    }
+  }
+  link({id,from,to}) {
+    this.nodes.get(from).push({id,to});
+    this.nodes.get(to).push({id,to:from});
+  }
+  same(a,b) { return this.groups.get(a) === this.groups.get(b); }
+  paths(from,to) {
+    const found = new Set();
+    const walk = (node,visited,path) => {
+      if (node === to) {
+        path.forEach(id => found.add(id));
+        return;
+      }
+      for (const edge of this.nodes.get(node)) {
+        if (!visited.has(edge.to)) walk(edge.to,new Set([...visited,edge.to]),[...path,edge.id]);
+      }
+    };
+    walk(from,new Set([from]),[]);
+    return found;
+  }
+}
+
+const freshSimulation = () => ({powerOn:false,startPressed:false,stopPressed:false,coilEnergized:false});
+const SimulationEngine = {
+  evaluate(wires,input) {
+    const state = {...input};
+    let fault = '';
+    if (!state.powerOn) state.coilEnergized = false;
+    for (let iteration = 0; iteration < 10; iteration++) {
+      const closed = contactStates(state);
+      const graph = new ElectricalGraph(wires,closed);
+      if (state.powerOn && graph.same(L,RET)) {
+        fault = 'Cortocircuito virtual. Se interrumpió la alimentación.';
+        break;
+      }
+      const forward = graph.same(L,A1) && graph.same(RET,A2);
+      const reverse = graph.same(L,A2) && graph.same(RET,A1);
+      const energized = state.powerOn && (forward || reverse);
+      if (energized !== state.coilEnergized) {
+        state.coilEnergized = energized;
+        continue;
+      }
+      const potential = new Map(terminals.map(id => [id,!state.powerOn ? '' : graph.same(L,id) ? 'L' : graph.same(RET,id) ? 'RET' : 'F']));
+      const active = energized ? new Set([...graph.paths(L,forward ? A1 : A2),...graph.paths(RET,forward ? A2 : A1)]) : new Set();
+      // En una malla de cables ideales, los enlaces redundantes solo muestran potencial.
+      for (const wire of wires) {
+        if (active.has(wire.id) && new ElectricalGraph(wires,[],wire.id).same(wire.from,wire.to)) active.delete(wire.id);
+      }
+      return {state,closed,potential,active,fault:''};
+    }
+    state.powerOn = state.coilEnergized = false;
+    return {state,closed:contactStates(state),potential:new Map(),active:new Set(),fault:fault || 'El montaje produjo un estado inestable. Se interrumpió la alimentación.'};
+  },
+  verify(wires) {
+    let state = freshSimulation();
+    for (const [change,expected] of functionalSequence) {
+      const result = this.evaluate(wires,{...state,...change});
+      if (result.fault || result.state.coilEnergized !== expected || result.closed[2] !== expected) return false;
+      state = result.state;
+    }
+    return true;
+  }
+};
+const functionalSequence = [
+  [{powerOn:true},false],[{startPressed:true},true],[{startPressed:false},true],
+  [{stopPressed:true},false],[{stopPressed:false},false],[{startPressed:true},true],
+  [{startPressed:false},true],[{powerOn:false},false],[{powerOn:true},false],
+  [{powerOn:false,startPressed:true},false],[{powerOn:true},true],
+  [{stopPressed:true},false],[{startPressed:false},false],[{stopPressed:false},false]
+];
+
+const diagnosis = {
+  EMPTY:['El montaje está vacío. Identifica el recorrido desde la alimentación hasta el retorno.','Comienza en la entrada del pulsador de paro.','L debe compartir red con el borne 11 de STOP en la orientación convencional.'],
+  DIRECT:['L y RET están unidos por cables. Se bloqueó la alimentación virtual.','Inspecciona los cables que unen ambas borneras.','L y RET deben pertenecer a redes distintas. Retira una unión del recorrido conductor entre ellos.'],
+  SHORT:['Un cierre de contactos podría unir L y RET. Se bloqueó la alimentación virtual.','Sigue el camino entre las borneras cuando los contactos cierran.','El recorrido de L a RET debe incluir la bobina como carga. Revisa si algún enlace ofrece un camino que la evita.'],
+  BYPASS:['Un cableado puentea los dos bornes de {part}.','Revisa qué cables unen ambos extremos de {part}.','Los dos bornes de {part} deben pertenecer a redes de cables distintas.'],
+  RETURN:['Falta el retorno de la bobina hacia RET.','Revisa los terminales de bobina y la bornera RET.','En la orientación convencional, A2 y RET deben compartir una red de cables.'],
+  AUX:['El contacto auxiliar KM1 no está incorporado por ambos bornes.','Revisa los terminales 13 y 14 del auxiliar.','Cada extremo del auxiliar debe compartir red con un extremo de START para formar caminos paralelos.'],
+  OPEN:['Hay terminales desconectados y el camino está incompleto.','Revisa el terminal aislado {part}.','{part} debe compartir una red de cables con al menos otro terminal.'],
+  SERIES:['START y el auxiliar KM1 están conectados en serie.','Revisa los dos extremos de START y KM1 auxiliar.','Ambos contactos deben compartir las mismas dos redes de cables para ofrecer caminos alternativos.'],
+  BRANCH:['STOP actúa únicamente sobre una rama del conjunto de mando.','Sigue por separado el recorrido de START y el del auxiliar KM1.','La salida de STOP debe alimentar la entrada común a START y al auxiliar.'],
+  TOPOLOGY:['El montaje no conserva el recorrido de mando aprobado.','Sigue el orden desde L por STOP, las ramas y la bobina hasta RET.','Revisa la red de {part}. Debe agrupar los bornes correspondientes al mismo punto del esquema.'],
+  BEHAVIOR:['La topología no superó la secuencia de funcionamiento.','Revisa el mando de KM1.','Comprueba que STOP interrumpa la alimentación de la bobina en ambas ramas.']
+};
+const invalid = (code,part = '') => ({status:'INVALID',code,advice:diagnosis[code].map(message => message.replace('{part}',part))});
+
+const CircuitValidator = {
+  inspect(wires) {
+    if (!wires.length) return invalid('EMPTY');
+    const graph = new ElectricalGraph(wires);
+    if (graph.same(L,RET)) return invalid('DIRECT');
+    const short = Array.from({length:8},(_,mask) => new ElectricalGraph(wires,contacts.map((_,bit) => Boolean(mask & (1 << bit)))))
+      .some(network => network.same(L,RET));
+    if (short) return invalid('SHORT');
+    for (const id of reversible) {
+      const [a,b] = pinsOf(id);
+      if (graph.same(a,b)) return invalid('BYPASS',ComponentCatalog[id].name);
+    }
+    if (!graph.same(RET,A1) && !graph.same(RET,A2)) return invalid('RETURN');
+    if ([K13,K14].some(id => !graph.nodes.get(id).length)) return invalid('AUX');
+    const isolated = terminals.find(id => !graph.nodes.get(id).length);
+    if (isolated) return invalid('OPEN',terminalName(isolated));
+    const matches = groups => groups.every((group,i) =>
+      group.every(id => graph.same(group[0],id)) && groups.slice(i+1).every(other => !graph.same(group[0],other[0])));
+    for (let mask = 0; mask < 16; mask++) {
+      const swapped = new Map();
+      reversible.forEach((id,bit) => {
+        if (mask & (1 << bit)) {
+          const [a,b] = pinsOf(id);
+          swapped.set(a,b);
+          swapped.set(b,a);
+        }
+      });
+      if (!matches(reference.map(group => group.map(id => swapped.get(id) || id)))) continue;
+      if (!SimulationEngine.verify(wires)) return invalid('BEHAVIOR');
+      const notes = [];
+      if (mask) {
+        const names = reversible.filter((_,bit) => mask & (1 << bit)).map(id => ComponentCatalog[id].name);
+        notes.push('Bornes invertidos respecto a la orientación enseñada en ' + names.join(', ') + '. La equivalencia de estos bornes corresponde al modelo virtual idealizado.');
+      }
+      if (wires.length > terminals.length - reference.length) notes.push('Hay cables redundantes dentro de una misma red.');
+      return {status:notes.length ? 'VALID_WITH_OBSERVATIONS' : 'CORRECT',advice:notes};
+    }
+    const available = (stop,start,aux) => {
+      const instant = new ElectricalGraph(wires,[stop,start,aux]);
+      return (instant.same(L,A1) && instant.same(RET,A2)) || (instant.same(L,A2) && instant.same(RET,A1));
+    };
+    if (available(true,true,true) && !available(true,true,false) && !available(true,false,true)) return invalid('SERIES');
+    if (available(false,true,false) !== available(false,false,true)) return invalid('BRANCH');
+    const mismatch = reference.find(group => group.some(id => !graph.same(group[0],id))) || reference[0];
+    return invalid('TOPOLOGY',terminalName(mismatch[0]));
+  }
+};
+
+const createAppState = () => ({
+  stage:1, view:'schematic', progress:{schematic:false,physical:false},
+  connections:{schematic:new ConnectionModel(),physical:new ConnectionModel()},
+  simulation:freshSimulation(), checks:new Set(), events:[], sequence:{},
+  selection:'', selectedWire:'', hint:0, message:'', good:false, confirming:false,
+  catalog:'STOP', demo:false
+});
+const AppController = {
+  unlocked(model,stage) {
+    return stage < 3 || (model.progress.schematic && (stage === 3 || model.progress.physical));
+  },
+  invalidate(model,view) { model.progress[view] = false; },
+  resetSimulation(model) {
+    model.simulation = freshSimulation();
+    model.checks = new Set();
+    model.events = [];
+    model.sequence = {};
+  }
+};
+
+const svgText = (x,y,label,classes = '',anchor = 'middle') =>
+  `<text x="${x}" y="${y}" text-anchor="${anchor}" class="${classes}">${label}</text>`;
+const rect = (x,y,w,h,fill,stroke = '',extra = '') =>
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="${fill}" stroke="${stroke || 'none'}" ${extra}/>`;
+const screw = (x,y,r = 7) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#8ea0aa" stroke="#253541" stroke-width="2"/><path d="M${x-r/2} ${y+r/2}l${r} ${-r}" stroke="#202d36" stroke-width="2"/>`;
+const contactSymbol = (x,y,closed,active) =>
+  `<g transform="translate(${x} ${y})" class="symbol ${active ? 'active' : ''}">
+  <path d="M0 -43V-12 M0 12V43 M0 12L${closed ? '0 -12' : '18 -16'}"/>
+  <circle cy="-12" r="2.5"/><circle cy="12" r="2.5"/></g>`;
+const coilSymbol = (x,y,on) =>
+  `<g transform="translate(${x} ${y})"><path class="symbol ${on ? 'active' : ''}" d="M0 -44V-16 M0 16V44"/>
+  <rect class="symbol ${on ? 'coil-on active' : ''}" x="-37" y="-16" width="74" height="32" rx="1"/>
+  ${svgText(0,5,'KM1')}</g>`;
+
+const schematicPositions = {
+  [L]:[156,42],[S11]:[156,96],[S12]:[156,182],
+  [T13]:[156,238],[T14]:[156,324],[K13]:[324,238],[K14]:[324,324],
+  [A1]:[156,385],[A2]:[156,473],[RET]:[156,530]
+};
+const physicalPositions = {
+  [L]:[72,145],[RET]:[72,288],[S11]:[234,288],[S12]:[234,390],
+  [T13]:[381,288],[T14]:[381,390],[A1]:[522,240],[A2]:[522,390],
+  [K13]:[674,240],[K14]:[674,390]
+};
+
+function pushbuttonArt(x,y,id,pressed) {
+  const stop = id === 'STOP';
+  const color = stop ? '#d7515d' : '#32b681';
+  const dark = stop ? '#8c303e' : '#177151';
+  const title = stop ? 'STOP · NC' : 'START · NA';
+  return `<g transform="translate(${x} ${y})">
+    ${rect(-54,-69,108,174,'#0d1821','#405666')}
+    ${rect(-49,-64,98,166,'#263844','#587182')}
+    ${rect(-45,38,90,61,'#15232c','#506576')}
+    <path d="M-41 40H41M-41 96H41" stroke="#6d818e"/>
+    ${screw(-38,-51,5)}${screw(38,-51,5)}
+    <circle cy="-13" r="45" fill="#111b23" stroke="#6d828f" stroke-width="3"/>
+    <circle cy="-13" r="36" fill="${dark}" stroke="#0d1821" stroke-width="3"/>
+    <circle cy="${pressed ? -11 : -16}" r="${pressed ? 26 : 30}" fill="${color}"/>
+    <path d="M-20 -24Q0 -38 20 -24" fill="none" stroke="#ffffff" opacity=".25" stroke-width="3"/>
+    ${svgText(0,75,title)}${svgText(0,91,pressed ? 'Presionado' : 'Liberado','caption')}
+  </g>`;
+}
+function contactorArt(x,y,on) {
+  return `<g transform="translate(${x} ${y})">
+  ${rect(-61,-78,122,239,'#0e1922','#52687a')}
+  ${rect(-56,-73,112,229,'#364a55','#758c98')}
+  ${rect(-51,-63,102,55,'#1b2933','#607785')}
+  ${screw(-42,-55,5)}${screw(42,-55,5)}
+  ${rect(-49,24,98,107,'#202f39','#536c7c')}
+  ${rect(-37,37,74,26,'#101820','#607785')}
+  ${svgText(0,55,'KM1')}
+  <rect x="-11" y="74" width="22" height="15" rx="2" fill="${on ? '#2dd4bf' : '#586977'}" stroke="#101820"/>
+  ${svgText(0,108,on ? 'Activada' : 'Desactivada','caption')}
+  <path d="M-44 119H44M-43 126H43" stroke="#6f8593"/>
+  </g>`;
+}
+function auxiliaryArt(x,y,closed,active) {
+  return `<g transform="translate(${x} ${y})">
+  ${rect(-53,-68,106,226,'#101b23','#4e6474')}
+  ${rect(-49,-63,98,216,'#354954','#728896')}
+  ${rect(-43,33,86,97,'#192832','#607684')}
+  ${svgText(0,-20,'KM1 · NA')}
+  <g transform="translate(0 78) scale(.65)">${contactSymbol(0,0,closed,active)}</g>
+  ${svgText(0,115,closed ? 'Cerrado' : 'Abierto','caption')}
+  </g>`;
+}
+function supplyArt(x,y,pin,available) {
+  return `<g transform="translate(${x} ${y})">${rect(-43,-44,86,88,'#364b58','#879aa4')}
+  ${rect(-38,-36,76,72,'#223440','#547181')}
+  <path d="M-32 -27H32M-32 26H32" stroke="#6a838f"/>
+  ${svgText(0,-19,pin)}${svgText(0,31,available ? 'Disponible' : 'Virtual','caption')}</g>`;
+}
+
+const SchematicRenderer = {
+  positions:schematicPositions, box:'0 0 450 566',
+  art(state,closed,active) {
+    return [
+      svgText(156,25,'Alimentación L'),
+      contactSymbol(156,139,closed[0],active.has('STOP')),svgText(115,145,'STOP · NC','','end'),
+      contactSymbol(156,281,closed[1],active.has('START')),svgText(115,286,'START · NA','','end'),
+      contactSymbol(324,281,closed[2],active.has('KM1_AUX')),svgText(360,286,'KM1 · NA','','start'),
+      coilSymbol(156,429,state.coilEnergized),svgText(115,434,'Bobina','','end'),
+      svgText(156,554,'Retorno RET')
+    ].join('');
+  },
+  route(a,b,lane) {
+    if (a[1] === b[1]) {
+      const y = a[1] + (a[1] === 238 ? -19 : 19) + lane;
+      return `M${a.join(' ')}V${y}H${b[0]}V${b[1]}`;
+    }
+    if (a[0] === b[0] && b[1]-a[1] < 65 && !lane) return `M${a.join(' ')}V${b[1]}`;
+    if (b[1]-a[1] < 70) {
+      const y = a[0] < b[0] ? a[1]+lane : b[1]+lane;
+      return `M${a.join(' ')}V${y}H${b[0]}V${b[1]}`;
+    }
+    const x = a[0] === 324 && b[0] === 324 ? 410 + lane : 224 + lane;
+    return `M${a.join(' ')}H${x}V${b[1]}H${b[0]}`;
+  }
+};
+const PhysicalRenderer = {
+  positions:physicalPositions, box:'0 0 760 492',
+  art(state,closed,active) {
+    return `<path d="M20 223H740M20 243H740" stroke="#607480" stroke-width="4"/>
+      ${rect(20,225,720,16,'#344956')}
+      ${svgText(25,32,'Panel de mando · componentes genéricos','','start')}
+      ${supplyArt(72,145,'L',state.powerOn)}${supplyArt(72,288,'RET',state.powerOn)}
+      ${pushbuttonArt(234,236,'STOP',state.stopPressed)}${pushbuttonArt(381,236,'START',state.startPressed)}
+      ${rect(569,283,59,20,'#677e89','#9aadb6')}
+      ${contactorArt(522,240,state.coilEnergized)}${auxiliaryArt(674,240,closed[2],active.has('KM1_AUX'))}
+      ${svgText(598,426,'Conjunto KM1','caption')}
+      <path d="M522 408V414H674V408" fill="none" stroke="#8096a4"/>`;
+  },
+  route(a,b,lane) {
+    const bend = 28 + lane;
+    if (a[1] === b[1]) {
+      const y = a[1] + (a[1] < 380 ? -bend : bend + 16);
+      return `M${a.join(' ')}C${a[0]} ${y} ${b[0]} ${y} ${b.join(' ')}`;
+    }
+    const y = (a[1]+b[1])/2 + lane;
+    if (a[0] === b[0]) return `M${a.join(' ')}C${a[0]+bend*2} ${y} ${b[0]+bend*2} ${y} ${b.join(' ')}`;
+    return `M${a.join(' ')}C${a[0]+bend} ${y} ${b[0]-bend} ${y} ${b.join(' ')}`;
+  }
+};
+const renderers = {schematic:SchematicRenderer,physical:PhysicalRenderer};
+
+function renderBoard(view,wires,editable,result) {
+  const renderer = renderers[view];
+  const {positions,box} = renderer;
+  const {state,closed,active,potential} = result || {state:freshSimulation(),closed:[true,false,false],active:new Set(),potential:new Map()};
+  const degrees = new Map(terminals.map(id => [id,0]));
+  const lanes = new Map();
+  const cables = wires.map(wire => {
+    const {id,from,to} = wire;
+    const ordered = [positions[from],positions[to]].sort((a,b) => a[1]-b[1] || a[0]-b[0]);
+    const laneKey = ordered.map(point => point[1]).join('/');
+    const slot = lanes.get(laneKey) || 0;
+    lanes.set(laneKey,slot+1);
+    const lane = slot ? Math.ceil(slot/2)*8*(slot%2 ? 1 : -1) : 0;
+    const route = renderer.route(...ordered,lane);
+    degrees.set(from,degrees.get(from)+1);
+    degrees.set(to,degrees.get(to)+1);
+    const attributes = editable ? `role="button" tabindex="0" data-wire="${id}" aria-label="Cable entre ${terminalName(from)} y ${terminalName(to)}" aria-pressed="${app.selectedWire === id}"` : '';
+    return `<g ${attributes} class="wire-control ${editable && app.selectedWire === id ? 'selected' : ''}">
+      <path class="wire ${active.has(id) ? 'active' : ''}" d="${route}"/>
+      ${editable ? `<path class="wire-hit" d="${route}"/>` : ''}</g>`;
+  }).join('');
+  const pins = terminals.map(id => {
+    const [x,y] = positions[id];
+    const [component,pin] = id.split('.');
+    const p = potential.get(id);
+    const physical = view === 'physical';
+    const selected = editable && app.selection === id;
+    const attributes = editable ? `role="button" tabindex="0" data-terminal="${id}" aria-label="${terminalName(id)}" aria-pressed="${selected}"` : '';
+    return `<g transform="translate(${x} ${y})" ${attributes} class="terminal ${selected ? 'selected' : ''}">
+      ${editable ? '<circle class="hit" r="22"/>' : ''}
+      <circle class="pin" r="${physical ? 10 : 6}"/>
+      ${physical ? screw(0,0,6) : ''}
+      ${degrees.get(id)>1 ? '<circle r="3" fill="#e2f4fb"/>' : ''}
+      ${physical && component === 'SUPPLY' ? '' : svgText(physical ? 0 : 13,physical ? 23 : 5,pin,'terminal-label',physical ? 'middle' : 'start')}
+      ${p ? svgText(physical ? 17 : -14,4,p,'potential terminal-label',physical ? 'start' : 'end') : ''}
+      </g>`;
+  }).join('');
+  return `<svg viewBox="${box}" aria-label="${view === 'physical' ? 'Panel físico virtual' : 'Esquema vertical'}">
+  ${renderer.art(state,closed,active)}${cables}${pins}</svg>`;
+}
+
+function preview(id,demo) {
+  const state = {...freshSimulation(),powerOn:id === 'SUPPLY' && demo,stopPressed:id === 'STOP' && demo,startPressed:id === 'START' && demo,coilEnergized:id.startsWith('KM1') && demo};
+  const closed = contactStates(state)[contacts.indexOf(id)];
+  const physical = {
+    STOP:() => pushbuttonArt(0,0,id,state.stopPressed), START:() => pushbuttonArt(0,0,id,state.startPressed),
+    KM1_COIL:() => contactorArt(0,-37,state.coilEnergized),KM1_AUX:() => auxiliaryArt(0,-32,closed,false),
+    SUPPLY:() => supplyArt(-49,0,'L',state.powerOn)+supplyArt(49,0,'RET',state.powerOn)
+  };
+  const decor = {
+    STOP:() => screw(0,-55)+screw(0,97)+svgText(18,-51,'11','','start')+svgText(18,101,'12','','start'),
+    START:() => screw(0,-55)+screw(0,97)+svgText(18,-51,'13','','start')+svgText(18,101,'14','','start'),
+    KM1_COIL:() => screw(0,-37)+screw(0,113)+svgText(16,-33,'A1','','start')+svgText(16,117,'A2','','start'),
+    KM1_AUX:() => screw(0,-32)+screw(0,118)+svgText(16,-28,'13','','start')+svgText(16,122,'14','','start'),
+    SUPPLY:() => screw(-49,0)+screw(49,0)
+  };
+  const electrical = id === 'SUPPLY'
+    ? `<circle cx="-45" r="6" class="symbol"/><circle cx="45" r="6" class="symbol"/>${svgText(-45,-16,'L')}${svgText(45,-16,'RET')}`
+    : (id === 'KM1_COIL' ? coilSymbol(0,0,state.coilEnergized) : contactSymbol(0,0,closed,false))
+      + ComponentCatalog[id].pins.map((pin,i) => svgText(15,i ? 48 : -40,pin,'','start')).join('');
+  return `<div class="recognition">
+    <figure><svg viewBox="-108 -122 216 256" role="img" aria-label="Ilustración física">${physical[id]()}${decor[id]()}</svg><figcaption>Aspecto físico</figcaption></figure>
+    <figure><svg viewBox="-89 -90 178 180" role="img" aria-label="Símbolo eléctrico">${electrical}</svg><figcaption>Símbolo eléctrico</figcaption></figure>
+  </div>`;
+}
+
+const app = createAppState();
+const workspace = document.querySelector('#workspace');
+const navigation = document.querySelector('#navigation');
+const byId = id => document.getElementById(id);
+const button = (action,label,classes = '') => `<button data-action="${action}" class="${classes}">${label}</button>`;
+const sectionTitle = text => `<h2 id="stage-title" tabindex="-1">${text}</h2>`;
+const boardMarkup = view => `<div id="board" class="board ${view}" role="region" aria-label="Área de trabajo desplazable" tabindex="0"></div>
+  <p class="scroll-note">En pantallas estrechas puedes desplazar el tablero dentro de su marco.</p>`;
+
+const FeedbackController = {
+  show(message,good = false) {
+    app.message = message;
+    app.good = good;
+    this.render();
+  },
+  render() {
+    const output = byId('feedback');
+    if (!output) return;
+    output.textContent = app.message;
+    output.classList.toggle('good',app.good);
+  },
+  hint(wires) {
+    const result = CircuitValidator.inspect(wires);
+    if (result.status !== 'INVALID') return this.show('Las redes conservan la estructura del mando. Pulsa Comprobar montaje.',true);
+    app.hint = Math.min(app.hint+1,3);
+    const hint = result.advice[app.hint-1];
+    this.show(`Pista ${app.hint} de 3 · ${hint}`);
+  }
+};
+
+const checks = [
+  ['idle','Alimentar con ambos pulsadores liberados y observar KM1 desactivada.'],
+  ['start','Mantener START y observar KM1 activada con el auxiliar cerrado.'],
+  ['hold','Soltar START y observar la autorretención.'],
+  ['stop','Presionar STOP y observar KM1 desactivada con el auxiliar abierto.'],
+  ['release','Soltar STOP y comprobar que KM1 permanece desactivada.'],
+  ['restart','Accionar START nuevamente y observar KM1 activada.'],
+  ['loss','Interrumpir la alimentación con KM1 activada.'],
+  ['restore','Restablecer la alimentación con START liberado y comprobar que KM1 sigue desactivada.']
+];
+
+const currentView = () => app.stage === 2 ? 'schematic' : app.stage === 3 ? 'physical' : app.view;
+const currentModel = () => app.connections[currentView()];
+function renderNav() {
+  for (const control of navigation.querySelectorAll('button')) {
+    const stage = Number(control.dataset.stage);
+    const available = AppController.unlocked(app,stage);
+    control.disabled = !available;
+    if (stage === app.stage) control.setAttribute('aria-current','step');
+    else control.removeAttribute('aria-current');
+    control.title = available ? '' : stage === 3 ? 'Comprueba primero el montaje esquemático' : 'Comprueba ambos montajes';
+  }
+}
+function renderRecognition() {
+  const id = app.catalog;
+  const part = ComponentCatalog[id];
+  const statuses = {STOP:'Abierto',START:'Cerrado',KM1_COIL:'Activada',KM1_AUX:'Cerrado por activación de KM1',SUPPLY:'Alimentación disponible'};
+  workspace.innerHTML = `<section class="panel">${sectionTitle('Reconocimiento')}
+    <p>Elige un componente y observa su representación física, su símbolo y su estado.</p>
+    <div class="catalog-tabs" aria-label="Catálogo de componentes">${Object.entries(ComponentCatalog).map(([key,value]) =>
+      `<button data-catalog="${key}" aria-pressed="${id === key}">${value.name}</button>`).join('')}</div>
+    <div id="preview">${preview(id,app.demo)}</div>
+    <h3>${part.name} · ${part.pins.join(' / ')}</h3>
+    <p>Estado normal · ${part.normal}</p><p>${part.description}</p>
+    <p id="demo-status" role="status">Estado mostrado · ${app.demo ? statuses[id] : part.normal}</p>
+    <div class="actions"><button data-action="demo" aria-pressed="${app.demo}">${part.demo}</button>
+    ${button('next','Ir al montaje esquemático','primary')}</div></section>`;
+}
+
+function renderEditor() {
+  const view = currentView();
+  workspace.innerHTML = `<div class="layout">
+    <section class="panel">${sectionTitle(view === 'schematic' ? 'Montaje esquemático' : 'Montaje físico virtual')}
+    <p>Selecciona dos terminales para instalar un cable. Selecciona un cable para eliminarlo.</p>
+    ${boardMarkup(view)}</section>
+    <aside class="panel"><h3>Conexiones</h3><p id="wire-status" role="status"></p>
+      <div class="actions">
+        ${button('cancel','Cancelar selección')}${button('delete','Eliminar cable')}${button('undo','Deshacer')}${button('clear','Reiniciar montaje')}
+        ${button('hint','Pedir pista')}${button('validate','Comprobar montaje','primary')}
+      </div>
+      <div id="confirmation" hidden><p>¿Eliminar todos los cables de este montaje?</p>
+        <div class="actions">${button('confirm-clear','Eliminar todos')}${button('keep','Conservar cables')}</div></div>
+      <p id="feedback" class="feedback" role="status"></p>
+      <div class="actions">${button('next',view === 'schematic' ? 'Ir al panel físico' : 'Ir a la simulación')}</div>
+    </aside></div>`;
+  updateEditor();
+}
+
+function updateEditor(focus = '') {
+  const board = byId('board');
+  const wires = currentModel().wires;
+  board.innerHTML = renderBoard(currentView(),wires,true);
+  const focusTarget = focus && [...board.querySelectorAll('[data-terminal],[data-wire]')]
+    .find(node => (node.dataset.terminal || node.dataset.wire) === focus);
+  if (focusTarget) focusTarget.focus({preventScroll:true});
+  byId('wire-status').textContent = `${wires.length} ${wires.length === 1 ? 'cable instalado' : 'cables instalados'}`
+    + (app.selection ? ' · Seleccionado: ' + terminalName(app.selection) : app.selectedWire ? ' · Cable seleccionado' : '');
+  const enabled = {cancel:Boolean(app.selection || app.selectedWire), delete:Boolean(app.selectedWire), undo:Boolean(wires.length), clear:Boolean(wires.length), next:AppController.unlocked(app,app.stage+1)};
+  for (const [action,value] of Object.entries(enabled)) workspace.querySelector(`[data-action="${action}"]`).disabled = !value;
+  byId('confirmation').hidden = !app.confirming;
+  FeedbackController.render();
+  renderNav();
+}
+
+function renderSimulation() {
+  workspace.innerHTML = `<div class="layout">
+    <section class="panel">${sectionTitle('Comprobación funcional')}
+    <div class="actions" aria-label="Representación"><button data-view="schematic">Esquema</button><button data-view="physical">Panel físico</button></div>
+    <div id="electric-status" class="statuses" role="status"></div>
+    <div id="simulation-board">${boardMarkup(app.view)}</div>
+    <p class="muted"><span class="legend-line">Trazo turquesa</span> · camino cerrado disponible a través de la bobina. Gris · sin resaltado de camino.
+    Con alimentación disponible, L y RET indican potenciales de alimentación y retorno, y F identifica una red flotante.
+    En ramas paralelas se muestran caminos posibles. En mallas redundantes se indica el potencial de los bornes. El modelo no calcula reparto de corriente.</p>
+    </section>
+    <aside class="stack">
+      <section class="panel"><h3>Mando virtual</h3>
+      <div class="actions">${button('power-on','Activar alimentación','primary')}${button('power-off','Interrumpir alimentación')}
+        <button class="momentary start" data-momentary="startPressed" aria-pressed="false">START</button>
+        <button class="momentary stop" data-momentary="stopPressed" aria-pressed="false">STOP</button>
+        ${button('sim-reset','Reiniciar simulación')}</div>
+        <p class="feedback" id="feedback" role="status"></p>
+      </section>
+      <section class="panel"><h3>Comprobaciones</h3><p id="check-count" role="status"></p><ol id="checks"></ol></section>
+      <section class="panel"><h3>Registro de eventos</h3><ul id="events"></ul></section>
+    </aside></div>`;
+  updateSimulation();
+}
+
+function updateSimulation(result = SimulationEngine.evaluate(currentModel().wires,app.simulation)) {
+  const {state,closed} = result;
+  const board = byId('board');
+  board.className = 'board ' + app.view;
+  board.innerHTML = renderBoard(app.view,currentModel().wires,false,result);
+  const statuses = [state.powerOn ? 'Alimentación disponible' : 'Alimentación interrumpida',
+    'STOP ' + (closed[0] ? 'cerrado' : 'abierto'),'START ' + (closed[1] ? 'cerrado' : 'abierto'),
+    'KM1 ' + (state.coilEnergized ? 'activada' : 'desactivada'),'Auxiliar ' + (closed[2] ? 'cerrado' : 'abierto')];
+  const statusMarkup = statuses.map(label => `<span>${label}</span>`).join('');
+  if (byId('electric-status').innerHTML !== statusMarkup) byId('electric-status').innerHTML = statusMarkup;
+  for (const control of workspace.querySelectorAll('[data-momentary]')) control.setAttribute('aria-pressed',state[control.dataset.momentary]);
+  for (const control of workspace.querySelectorAll('[data-view]')) control.setAttribute('aria-pressed',app.view === control.dataset.view);
+  for (const action of ['power-on','power-off']) {
+    const control = workspace.querySelector(`[data-action="${action}"]`);
+    control.setAttribute('aria-disabled',String(action === 'power-on' ? state.powerOn : !state.powerOn));
+  }
+  byId('checks').innerHTML = checks.map(([id,label]) =>
+    `<li class="${app.checks.has(id) ? 'done' : ''}">${app.checks.has(id) ? 'Completada · ' : ''}${label}</li>`).join('');
+  const summary = `${app.checks.size} de ${checks.length} completadas`;
+  if (byId('check-count').textContent !== summary) byId('check-count').textContent = summary;
+  byId('events').innerHTML = app.events.length ? app.events.map(event => `<li>${event}</li>`).join('') : '<li>Alimentación interrumpida. Pulsadores liberados.</li>';
+  FeedbackController.render();
+}
+
+function observeChecks(model,previous,result) {
+  const next = result.state;
+  const sequence = model.sequence;
+  const mark = id => model.checks.add(id);
+  if (!previous.powerOn && next.powerOn) {
+    if (!next.startPressed && !next.stopPressed && !next.coilEnergized) mark('idle');
+    if (sequence.loss && !next.startPressed && !next.coilEnergized) mark('restore');
+    sequence.loss = false;
+  }
+  if (!previous.startPressed && next.startPressed && !previous.coilEnergized && next.coilEnergized && result.closed[2]) {
+    mark('start');
+    if (sequence.releasedStop) mark('restart');
+    sequence.start = true;
+    sequence.releasedStop = false;
+  }
+  if (previous.startPressed && !next.startPressed && next.coilEnergized && sequence.start) {
+    mark('hold');
+    sequence.start = false;
+  }
+  if (!previous.stopPressed && next.stopPressed && previous.coilEnergized && !next.coilEnergized && !result.closed[2]) {
+    mark('stop');
+    sequence.stopped = true;
+  }
+  if (previous.stopPressed && !next.stopPressed && next.powerOn && !next.startPressed && !next.coilEnergized && sequence.stopped) {
+    mark('release');
+    sequence.releasedStop = true;
+  }
+  if (previous.stopPressed && !next.stopPressed) sequence.stopped = false;
+  if (previous.powerOn && !next.powerOn) {
+    sequence.start = sequence.stopped = sequence.releasedStop = false;
+    if (previous.coilEnergized && !next.coilEnergized && !result.fault) {
+      mark('loss');
+      sequence.loss = true;
+    }
+  }
+}
+
+const InteractionController = {
+  holds:{startPressed:new Set(),stopPressed:new Set()},
+  changeSimulation(change,message = '') {
+    if (app.stage !== 4 || !AppController.unlocked(app,4)) return;
+    const previous = app.simulation;
+    const result = SimulationEngine.evaluate(currentModel().wires,{...previous,...change});
+    app.simulation = result.state;
+    observeChecks(app,previous,result);
+    const entries = [message];
+    if (previous.coilEnergized !== result.state.coilEnergized) entries.push(result.state.coilEnergized ? 'KM1 activada; auxiliar cerrado.' : 'KM1 desactivada; auxiliar abierto.');
+    if (result.fault) {
+      entries.push(result.fault);
+      FeedbackController.show(result.fault);
+    }
+    const newEvents = entries.filter(Boolean);
+    if (newEvents.length) app.events = [newEvents.join(' '),...app.events].slice(0,6);
+    updateSimulation(result);
+  },
+  hold(key,source,pressed) {
+    const held = this.holds[key];
+    if (pressed) held.add(source);
+    else held.delete(source);
+    const down = Boolean(held.size);
+    if (app.stage !== 4 || app.simulation[key] === down) return;
+    const name = key === 'startPressed' ? 'START' : 'STOP';
+    this.changeSimulation({[key]:down},name + (down ? ' presionado.' : ' liberado.'));
+  },
+  clearHolds(report) {
+    for (const held of Object.values(this.holds)) held.clear();
+    if (report && app.stage === 4 && (app.simulation.startPressed || app.simulation.stopPressed)) {
+      this.changeSimulation({startPressed:false,stopPressed:false},'Pulsadores liberados.');
+    }
+  },
+  selectTerminal(id) {
+    app.confirming = false;
+    app.selectedWire = '';
+    if (app.selection === id) {
+      app.selection = '';
+      FeedbackController.show('Selección cancelada.');
+    } else if (!app.selection) {
+      app.selection = id;
+      FeedbackController.show('Selecciona el otro extremo del cable.');
+    } else {
+      const problem = currentModel().add(app.selection,id);
+      app.selection = '';
+      if (problem) FeedbackController.show(problem);
+      else this.edited('Cable instalado.');
+    }
+    updateEditor(id);
+  },
+  edited(message) {
+    AppController.invalidate(app,currentView());
+    app.selection = app.selectedWire = '';
+    app.confirming = false;
+    app.hint = 0;
+    FeedbackController.show(message);
+  }
+};
+
+function goTo(stage) {
+  if (!AppController.unlocked(app,stage) || stage === app.stage) return;
+  if (app.stage === 4 || stage === 4) {
+    InteractionController.clearHolds(false);
+    AppController.resetSimulation(app);
+  }
+  Object.assign(app,{stage,selection:'',selectedWire:'',hint:0,message:'',confirming:false,demo:false});
+  if (stage === 4) app.view = 'schematic';
+  renderStage();
+  byId('stage-title').focus();
+}
+function renderStage() {
+  renderNav();
+  if (app.stage === 1) renderRecognition();
+  else if (app.stage === 4) renderSimulation();
+  else renderEditor();
+}
+
+navigation.addEventListener('click',event => {
+  const control = event.target.closest('[data-stage]');
+  if (control) goTo(Number(control.dataset.stage));
+});
+
+workspace.addEventListener('click',event => {
+  const control = event.target.closest('[data-action],[data-terminal],[data-wire],[data-catalog],[data-view]');
+  if (!control) return;
+  const {action,terminal,wire,catalog,view} = control.dataset;
+  if (terminal) return InteractionController.selectTerminal(terminal);
+  if (wire) {
+    app.selection = '';
+    app.confirming = false;
+    app.selectedWire = app.selectedWire === wire ? '' : wire;
+    FeedbackController.show(app.selectedWire ? 'Cable seleccionado. Puedes eliminarlo.' : 'Selección cancelada.');
+    return updateEditor(wire);
+  }
+  if (catalog || action === 'demo') {
+    if (catalog) Object.assign(app,{catalog,demo:false});
+    else app.demo = !app.demo;
+    renderRecognition();
+    workspace.querySelector(catalog ? `[data-catalog="${catalog}"]` : '[data-action="demo"]').focus({preventScroll:true});
+    return;
+  }
+  if (view) {
+    if (app.view !== view && AppController.unlocked(app,4)) {
+      app.view = view;
+      byId('board').scrollLeft = 0;
+      InteractionController.changeSimulation({},view === 'physical' ? 'Vista del panel físico.' : 'Vista esquemática.');
+    }
+    return;
+  }
+  if (action === 'next') return goTo(app.stage+1);
+  if (app.stage === 4) {
+    if (action === 'sim-reset') {
+      InteractionController.clearHolds(false);
+      AppController.resetSimulation(app);
+      FeedbackController.show('Simulación reiniciada. Se conservaron las conexiones.',true);
+      updateSimulation();
+    } else if (control.getAttribute('aria-disabled') !== 'true') {
+      const on = action === 'power-on';
+      FeedbackController.show('');
+      InteractionController.changeSimulation({powerOn:on},on ? 'Alimentación activada.' : 'Alimentación interrumpida.');
+    }
+    return;
+  }
+  if (app.stage !== 2 && app.stage !== 3) return;
+  const model = currentModel();
+  if (action === 'cancel') {
+    app.selection = app.selectedWire = '';
+    FeedbackController.show('Selección cancelada.');
+  }
+  if (action === 'delete' && model.remove(app.selectedWire)) InteractionController.edited('Cable eliminado.');
+  if (action === 'undo' && model.undo()) InteractionController.edited('Última conexión deshecha.');
+  if (action === 'clear') app.confirming = true;
+  if (action === 'keep') app.confirming = false;
+  if (action === 'confirm-clear') {
+    model.clear();
+    InteractionController.edited('Montaje reiniciado.');
+  }
+  if (action === 'hint') FeedbackController.hint(model.wires);
+  if (action === 'validate') {
+    const result = CircuitValidator.inspect(model.wires);
+    const approved = result.status !== 'INVALID';
+    app.progress[currentView()] = approved;
+    const lead = result.status === 'CORRECT' ? 'Montaje correcto. Las redes y la orientación convencional coinciden.' : approved ? 'Montaje válido con observaciones. ' : '';
+    FeedbackController.show(lead + (result.advice[0] && !approved ? result.advice[0] : result.advice.join(' ')),approved);
+  }
+  updateEditor();
+  if (action === 'clear') workspace.querySelector('[data-action="keep"]').focus();
+  if (['keep','confirm-clear','undo','delete','cancel'].includes(action) && (control.disabled || action === 'keep' || action === 'confirm-clear')) {
+    const fallback = action === 'keep' ? workspace.querySelector('[data-action="clear"]') : byId('board');
+    fallback.focus({preventScroll:true});
+  }
+});
+
+document.addEventListener('keydown',event => {
+  if (event.key === 'Escape' && (app.stage === 2 || app.stage === 3) && (app.selection || app.selectedWire || app.confirming)) {
+    const previous = app.selection || app.selectedWire;
+    app.selection = app.selectedWire = '';
+    app.confirming = false;
+    FeedbackController.show('Selección cancelada.');
+    updateEditor(previous);
+  }
+  if (event.key !== ' ' && event.key !== 'Enter') return;
+  const target = event.target;
+  if (target.matches('[data-terminal],[data-wire]')) {
+    event.preventDefault();
+    if (!event.repeat) target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  }
+  if (target.matches('[data-momentary]')) {
+    event.preventDefault();
+    if (!event.repeat) InteractionController.hold(target.dataset.momentary,'key:' + event.key,true);
+  }
+});
+document.addEventListener('keyup',event => {
+  if (event.key !== ' ' && event.key !== 'Enter') return;
+  for (const key of Object.keys(InteractionController.holds)) InteractionController.hold(key,'key:' + event.key,false);
+});
+workspace.addEventListener('pointerdown',event => {
+  const target = event.target.closest('[data-momentary]');
+  if (!target || event.button !== 0) return;
+  event.preventDefault();
+  try { target.setPointerCapture(event.pointerId); } catch { /* La liberación también se escucha en la ventana. */ }
+  InteractionController.hold(target.dataset.momentary,'pointer:' + event.pointerId,true);
+});
+for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+  window.addEventListener(type,event => {
+    for (const key of Object.keys(InteractionController.holds)) InteractionController.hold(key,'pointer:' + event.pointerId,false);
+  },true);
+}
+workspace.addEventListener('focusout',event => {
+  if (event.target.matches('[data-momentary]')) {
+    const key = event.target.dataset.momentary;
+    for (const source of [...InteractionController.holds[key]]) InteractionController.hold(key,source,false);
+  }
+});
+window.addEventListener('blur',() => InteractionController.clearHolds(true));
+document.addEventListener('visibilitychange',() => {
+  if (document.hidden) InteractionController.clearHolds(true);
+});
+
+function runSelfTests() {
+  const results = [];
+  const test = (name,verify) => {
+    try {
+      if (!verify()) throw new Error('Resultado distinto del esperado');
+      results.push({name,passed:true});
+    } catch (error) {
+      results.push({name,passed:false,error:error.message});
+    }
+  };
+  const canonical = reference.flatMap(([first,...rest]) => rest.map(id => [first,id]));
+  const modelWith = pairs => {
+    const model = new ConnectionModel();
+    for (const [from,to] of pairs) {
+      const error = model.add(from,to);
+      if (error) throw new Error(error);
+    }
+    return model;
+  };
+  const inspect = pairs => CircuitValidator.inspect(modelWith(pairs).wires);
+  const correct = pairs => inspect(pairs).status === 'CORRECT';
+  const without = id => canonical.filter(pair => !pair.includes(id));
+  const alternate = [...canonical.filter(pair => !(pair.includes(S12) && pair.includes(K13))),[T13,K13]];
+  const invert = ids => canonical.map(pair => pair.map(id => {
+    const owner = ids.find(component => pinsOf(component).includes(id));
+    return owner ? pinsOf(owner).find(pin => pin !== id) : id;
+  }));
+  const model = modelWith([[L,S11]]);
+  test('Terminal consigo mismo',() => Boolean(model.add(L,L)) && model.wires.length === 1);
+  test('Duplicado exacto',() => Boolean(model.add(L,S11)) && model.wires.length === 1);
+  test('Duplicado invertido',() => Boolean(model.add(S11,L)) && model.wires.length === 1);
+  test('Terminal inexistente',() => Boolean(model.add('STOP.99',L)) && model.wires.length === 1);
+  test('Crear y eliminar cable',() => {
+    const local = modelWith([[T13,K13]]);
+    const [wire] = local.wires;
+    return wire.from === T13 && wire.to === K13 && local.remove(wire.id) && !local.wires.length && !local.remove(wire.id);
+  });
+  test('Deshacer respeta el orden de instalación',() => {
+    const local = modelWith(canonical);
+    local.remove(local.wires[1].id);
+    return local.undo() && local.wires.length === 4 && !local.wires.some(wire => wire.to === RET);
+  });
+  test('Cuatro redes de cables',() => {
+    const graph = new ElectricalGraph(modelWith(alternate).wires);
+    return new Set(graph.groups.values()).size === 4
+      && reference.every(group => group.every(id => graph.same(group[0],id)));
+  });
+  test('Circuito de referencia',() => correct(canonical));
+  test('Orden de instalación invertido',() => correct([...canonical].reverse()));
+  test('Dirección de todos los extremos invertida',() => correct(canonical.map(([a,b]) => [b,a])));
+  test('Conexión alternativa por START.13',() => correct(alternate));
+  for (let mask = 1; mask < 16; mask++) {
+    const ids = reversible.filter((_,bit) => mask & (1 << bit));
+    test('Orientación equivalente · ' + ids.join(' + '),() => inspect(invert(ids)).status === 'VALID_WITH_OBSERVATIONS');
+  }
+  const redundant = [...canonical,[T13,K13]];
+  test('Cable redundante con partición preservada',() => inspect(redundant).status === 'VALID_WITH_OBSERVATIONS');
+  const invalidCases = [
+    ['Vacío',[],'EMPTY'],
+    ['Camino incompleto',without(S11),'OPEN'],
+    ['Sin retorno',without(RET),'RETURN'],
+    ['STOP puenteado',[...canonical,[S11,S12]],'BYPASS'],
+    ['START puenteado',[...canonical,[T13,T14]],'BYPASS'],
+    ['Auxiliar puenteado',[...canonical,[K13,K14]],'BYPASS'],
+    ['Bobina puenteada',[...without(L),[A1,A2]],'BYPASS'],
+    ['Bobina puenteada con alimentación disponible',[...canonical,[A1,A2]],'SHORT'],
+    ['Auxiliar desconectado',without(K13).filter(pair => !pair.includes(K14)),'AUX'],
+    ['Contactos START y auxiliar en serie',[[L,S11],[S12,T13],[T14,K13],[K14,A1],[A2,RET]],'SERIES'],
+    ['STOP en una sola rama',[[L,S11],[S12,T13],[L,K13],[T14,A1],[K14,A1],[A2,RET]],'BRANCH'],
+    ['Unión directa L–RET',[...canonical,[L,RET]],'DIRECT'],
+    ['Corto potencial al cerrar START',[[L,T13],[T14,RET]],'SHORT'],
+    ['Corto potencial con tres contactos cerrados',[[L,S11],[S12,T13],[T14,K13],[K14,RET]],'SHORT']
+  ];
+  for (const [name,pairs,code] of invalidCases) test(name,() => {
+    const result = inspect(pairs);
+    if (result.code !== code) throw new Error('Diagnóstico obtenido: ' + result.code);
+    return result.status === 'INVALID';
+  });
+  const wires = modelWith(canonical).wires;
+  const simulate = (state,change) => SimulationEngine.evaluate(wires,{...state,...change});
+  const off = freshSimulation();
+  const idle = simulate(off,{powerOn:true});
+  const pressed = simulate(idle.state,{startPressed:true});
+  const latched = simulate(pressed.state,{startPressed:false});
+  const stopped = simulate(latched.state,{stopPressed:true});
+  const released = simulate(stopped.state,{stopPressed:false});
+  const lost = simulate(latched.state,{powerOn:false});
+  const restored = simulate(lost.state,{powerOn:true});
+  const heldDuringLoss = simulate(pressed.state,{powerOn:false});
+  const restoredHeld = simulate(heldDuringLoss.state,{powerOn:true});
+  const simultaneous = simulate(pressed.state,{stopPressed:true});
+  test('Reposo con alimentación disponible',() => idle.state.powerOn && !idle.state.coilEnergized && idle.closed[0]);
+  test('Activación por START',() => pressed.state.coilEnergized && pressed.closed[1]);
+  test('Cierre del auxiliar',() => pressed.closed[2]);
+  test('Autorretención al liberar START',() => latched.state.coilEnergized && !latched.closed[1]);
+  test('Desactivación por STOP',() => !stopped.state.coilEnergized && !stopped.closed[0]);
+  test('Liberación de STOP sin rearranque',() => released.closed[0] && !released.state.coilEnergized);
+  test('Pérdida de alimentación',() => !lost.state.powerOn && !lost.state.coilEnergized);
+  test('Recuperación con START liberado',() => restored.state.powerOn && !restored.state.coilEnergized);
+  test('Recuperación con START presionado',() => restoredHeld.state.startPressed && restoredHeld.state.coilEnergized);
+  test('Ambos pulsadores accionados',() => simultaneous.state.startPressed && simultaneous.state.stopPressed && !simultaneous.state.coilEnergized);
+  test('Prioridad de STOP al accionar START después',() => !simulate(stopped.state,{startPressed:true}).state.coilEnergized);
+  test('Auxiliar sigue a la bobina',() => [idle,pressed,latched,stopped,released,lost,restored,restoredHeld,simultaneous].every(result => result.closed[2] === result.state.coilEnergized));
+  test('Sin resaltado activo en reposo',() => idle.active.size === 0 && idle.potential.get(S12) === 'L');
+  test('START abierto sin camino activo',() => {
+    const startInput = wires.find(wire => wire.to === T13);
+    const branchLocal = modelWith([[L,S11],[S12,T13],[S12,K13],[T14,A1],[K14,A1],[A2,RET]]).wires;
+    const branchLatched = SimulationEngine.evaluate(branchLocal,latched.state);
+    const startStubs = branchLocal.filter(wire => [wire.from,wire.to].some(pin => pinsOf('START').includes(pin)));
+    return !latched.active.has('START') && latched.active.has('KM1_AUX') && !latched.active.has(startInput.id)
+      && startStubs.every(wire => !branchLatched.active.has(wire.id));
+  });
+  test('Ambas ramas disponibles con START presionado',() => pressed.active.has('START') && pressed.active.has('KM1_AUX'));
+  test('Malla redundante sin resaltado de sus cables',() => {
+    const local = modelWith(redundant).wires;
+    const result = SimulationEngine.evaluate(local,{...off,powerOn:true,startPressed:true});
+    return result.state.coilEnergized && local.filter(wire => reference[1].includes(wire.from)).every(wire => !result.active.has(wire.id));
+  });
+  test('Redes equivalentes no canónicas',() => SimulationEngine.verify(modelWith(alternate).wires)
+    && SimulationEngine.verify(modelWith(invert(reversible)).wires));
+  test('Corte de alimentación por cortocircuito',() => {
+    const result = SimulationEngine.evaluate(modelWith([[L,T13],[T14,RET]]).wires,{...off,powerOn:true,startPressed:true});
+    return Boolean(result.fault) && !result.state.powerOn && !result.state.coilEnergized;
+  });
+  test('Circuito de mando incompleto no activa por expresión fija',() =>
+    !SimulationEngine.evaluate(modelWith(without(RET)).wires,{...off,powerOn:true,startPressed:true}).state.coilEnergized);
+  test('Lista observable completa durante la secuencia de mando',() => {
+    const local = createAppState();
+    for (const [change] of functionalSequence.slice(0,9)) {
+      const result = simulate(local.simulation,change);
+      observeChecks(local,local.simulation,result);
+      local.simulation = result.state;
+    }
+    return checks.every(([id]) => local.checks.has(id));
+  });
+  const progress = createAppState();
+  test('Panel físico bloqueado inicialmente',() => !AppController.unlocked(progress,3));
+  progress.progress.schematic = true;
+  test('Panel habilitado tras validar esquema',() => AppController.unlocked(progress,3));
+  test('Simulación bloqueada hasta superar ambos montajes',() => {
+    const blocked = !AppController.unlocked(progress,4);
+    progress.progress.physical = true;
+    return blocked && AppController.unlocked(progress,4);
+  });
+  test('Invalidación de progreso dependiente al editar',() => {
+    AppController.invalidate(progress,'schematic');
+    const locked = !AppController.unlocked(progress,3) && !AppController.unlocked(progress,4);
+    progress.progress.schematic = true;
+    AppController.invalidate(progress,'physical');
+    return locked && AppController.unlocked(progress,3) && !AppController.unlocked(progress,4);
+  });
+  test('Ejercicios con modelos independientes',() => {
+    progress.connections.schematic = modelWith(canonical);
+    return progress.connections.physical.wires.length === 0 && progress.connections.schematic.wires.length === 6;
+  });
+  test('Reinicio de simulación conserva cables',() => {
+    progress.simulation = {...pressed.state};
+    progress.checks.add('start');
+    AppController.resetSimulation(progress);
+    return !progress.simulation.powerOn && !progress.simulation.startPressed && !progress.simulation.coilEnergized
+      && !progress.checks.size && progress.connections.schematic.wires.length === 6;
+  });
+  const failed = results.filter(result => !result.passed);
+  return {executed:results.length,passed:results.length-failed.length,failed:failed.length,failures:failed,results};
+}
+
+window.runSelfTests = runSelfTests;
+renderStage();
+</script>
+</body>
+</html>
